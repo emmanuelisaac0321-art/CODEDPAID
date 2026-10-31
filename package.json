@@ -1,0 +1,19 @@
+{
+  "name": "lilsassistant",
+  "version": "1.0.0",
+  "description": "Lil'sassistant under Lil'stevan LTD",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^6.7.5",
+    "axios": "^1.6.0",
+    "fluent-ffmpeg": "^2.1.2",
+    "node-webpmux": "^3.1.7",
+    "pino": "^8.0.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
