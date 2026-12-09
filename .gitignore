@@ -4,3 +4,5 @@ auth_info_baileys/
 *.before-admin-fix
 *.before-reconnect-fix
 .env
+auth_info_baileys_backup/
+*.before-personal-switch

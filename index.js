@@ -8,6 +8,8 @@ const {
 const { Boom } = require('@hapi/boom');
 const pino = require('pino');
 const express = require('express');
+const fs = require('fs/promises');
+const crypto = require('crypto');
 
 // --- Configuration & Constants ---
 const OWNER_NUMBER = '2349018345636'; // Your owner number
@@ -20,6 +22,30 @@ const PORT = process.env.PORT || 3000;
 
 app.get('/', (req, res) => {
   res.send('🤖 WhatsApp Baileys Bot is active on Render!');
+});
+
+app.post('/admin/reset-whatsapp', async (req, res) => {
+  const expected = process.env.RESET_TOKEN || '';
+  const supplied = req.get('x-reset-token') || '';
+
+  if (
+    !expected ||
+    !supplied ||
+    Buffer.byteLength(expected) !== Buffer.byteLength(supplied) ||
+    !crypto.timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))
+  ) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+
+  try {
+    await fs.rm('./auth_info_baileys', { recursive: true, force: true });
+    console.log('WhatsApp session reset. Restarting for fresh pairing.');
+    res.status(202).json({ message: 'Session reset. Service restarting.' });
+    setTimeout(() => process.exit(0), 1000);
+  } catch (err) {
+    console.error('Session reset failed:', err);
+    res.status(500).json({ error: 'Reset failed' });
+  }
 });
 
 app.listen(PORT, () => {
