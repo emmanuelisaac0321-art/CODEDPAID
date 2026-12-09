@@ -311,6 +311,8 @@ async function startBot(authDir = './auth_info_baileys', pairingNumber = OWNER_N
             '👮 .tagadmins - Mention group admins\n' +
             '🔒 .lockgrp - Lock group (owner only)\n' +
             '🔓 .unlockgrp - Unlock group (owner only)\n' +
+            '📸 .pfp - Get a WhatsApp profile picture\n' +
+            '🔗 .pair 234XXXXXXXXXX - Link another WhatsApp account (owner only)\n' +
             '━━━━━━━━━━━━━━━━━━\n' +
             '⚡ *Powered by CODEDPAID*';
 
