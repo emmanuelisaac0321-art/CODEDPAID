@@ -167,6 +167,188 @@ async function startBot() {
         }
 
         // ----------------------------------------------------
+
+        // ----------------------------------------------------
+        // CODEDPAID NEW GROUP FEATURES
+        // ----------------------------------------------------
+
+        // .menu - Display bot picture and commands
+        if (trimmedText.toLowerCase() === '.menu') {
+          const menuImage = 'https://raw.githubusercontent.com/emmanuelisaac0321-art/CODEDPAID/main/file_00000000be8c81f4886f4b4e80933e45.png';
+
+          const menuCaption =
+            '👑 *CODEDPAID WHATSAPP BOT*\n' +
+            '━━━━━━━━━━━━━━━━━━\n' +
+            '📌 *BOT COMMANDS*\n\n' +
+            '🎯 .menu - Show this menu\n' +
+            '👁️ .vv - Retrieve quoted view-once media\n' +
+            '🗑️ .del - Retrieve deleted messages\n' +
+            '🔐 .private - Toggle private mode\n' +
+            '📢 .tagall - Mention all group members\n' +
+            '👮 .tagadmins - Mention group admins\n' +
+            '🔒 .lockgrp - Lock group (owner only)\n' +
+            '🔓 .unlockgrp - Unlock group (owner only)\n' +
+            '━━━━━━━━━━━━━━━━━━\n' +
+            '⚡ *Powered by CODEDPAID*';
+
+          try {
+            await sock.sendMessage(chatJid, {
+              image: { url: menuImage },
+              caption: menuCaption
+            }, { quoted: msg });
+          } catch (err) {
+            console.error('Menu image error:', err);
+            await sock.sendMessage(chatJid, {
+              text: menuCaption + '\n\n⚠️ Menu picture could not be loaded.'
+            }, { quoted: msg });
+          }
+          continue;
+        }
+
+        // Group commands require a group chat
+        const isGroupCommand = [
+          '.lockgrp', '.unlockgrp', '.tagall', '.tagadmins'
+        ].includes(trimmedText.toLowerCase());
+
+        if (isGroupCommand) {
+          if (!chatJid.endsWith('@g.us')) {
+            await sock.sendMessage(chatJid, {
+              text: '⚠️ This command can only be used inside a group.'
+            }, { quoted: msg });
+            continue;
+          }
+
+          let groupMetadata;
+
+          try {
+            groupMetadata = await sock.groupMetadata(chatJid);
+          } catch (err) {
+            await sock.sendMessage(chatJid, {
+              text: '❌ Could not get group information.'
+            }, { quoted: msg });
+            continue;
+          }
+
+          const cleanJid = (jid) =>
+            (jid || '').split(':')[0].split('@')[0];
+
+          const senderJid = msg.key.participant ||
+            (isFromMe ? sock.user?.id : chatJid);
+
+          const botJid = sock.user?.id;
+
+          const senderParticipant = groupMetadata.participants.find(
+            p => cleanJid(p.id) === cleanJid(senderJid)
+          );
+
+          const botParticipant = groupMetadata.participants.find(
+            p => cleanJid(p.id) === cleanJid(botJid)
+          );
+
+          const botIsAdmin = botParticipant &&
+            (botParticipant.admin === 'admin' ||
+             botParticipant.admin === 'superadmin');
+
+          // .lockgrp - Owner only
+          if (trimmedText.toLowerCase() === '.lockgrp') {
+            if (!isOwner) {
+              await sock.sendMessage(chatJid, {
+                text: '❌ Only the bot owner can lock this group.'
+              }, { quoted: msg });
+              continue;
+            }
+
+            if (!botIsAdmin) {
+              await sock.sendMessage(chatJid, {
+                text: '⚠️ CODEDPAID must be a group admin first.'
+              }, { quoted: msg });
+              continue;
+            }
+
+            try {
+              await sock.groupSettingUpdate(chatJid, 'announcement');
+              await sock.sendMessage(chatJid, {
+                text: '🔒 Group locked! Only admins can send messages.'
+              }, { quoted: msg });
+            } catch (err) {
+              await sock.sendMessage(chatJid, {
+                text: '❌ Could not lock the group: ' + err.message
+              }, { quoted: msg });
+            }
+            continue;
+          }
+
+          // .unlockgrp - Owner only
+          if (trimmedText.toLowerCase() === '.unlockgrp') {
+            if (!isOwner) {
+              await sock.sendMessage(chatJid, {
+                text: '❌ Only the bot owner can unlock this group.'
+              }, { quoted: msg });
+              continue;
+            }
+
+            if (!botIsAdmin) {
+              await sock.sendMessage(chatJid, {
+                text: '⚠️ CODEDPAID must be a group admin first.'
+              }, { quoted: msg });
+              continue;
+            }
+
+            try {
+              await sock.groupSettingUpdate(chatJid, 'not_announcement');
+              await sock.sendMessage(chatJid, {
+                text: '🔓 Group unlocked! Everyone can now send messages.'
+              }, { quoted: msg });
+            } catch (err) {
+              await sock.sendMessage(chatJid, {
+                text: '❌ Could not unlock the group: ' + err.message
+              }, { quoted: msg });
+            }
+            continue;
+          }
+
+          // .tagall - Mention every group member
+          if (trimmedText.toLowerCase() === '.tagall') {
+            const participants = groupMetadata.participants;
+
+            const mentions = participants.map(p => p.id);
+            const tagText = participants.map(
+              p => '@' + cleanJid(p.id)
+            ).join(' ');
+
+            await sock.sendMessage(chatJid, {
+              text: '📢 *ATTENTION EVERYONE!*\n\n' + tagText,
+              mentions
+            }, { quoted: msg });
+            continue;
+          }
+
+          // .tagadmins - Mention group admins only
+          if (trimmedText.toLowerCase() === '.tagadmins') {
+            const admins = groupMetadata.participants.filter(
+              p => p.admin === 'admin' || p.admin === 'superadmin'
+            );
+
+            if (admins.length === 0) {
+              await sock.sendMessage(chatJid, {
+                text: '⚠️ No group admins found.'
+              }, { quoted: msg });
+              continue;
+            }
+
+            const mentions = admins.map(p => p.id);
+            const tagText = admins.map(
+              p => '@' + cleanJid(p.id)
+            ).join(' ');
+
+            await sock.sendMessage(chatJid, {
+              text: '👮 *GROUP ADMINS*\n\n' + tagText,
+              mentions
+            }, { quoted: msg });
+            continue;
+          }
+        }
+
         // Feature .vv (ViewOnce Extractor)
         // ----------------------------------------------------
         if (trimmedText.toLowerCase() === '.vv') {
@@ -266,7 +448,7 @@ async function startBot() {
               } else if (mediaType === 'audio') {
                 await sock.sendMessage(chatJid, { audio: buffer, ptt: rawMsg.audioMessage?.ptt || false }, { quoted: msg });
               } else if (mediaType === 'document') {
-                await sock.sendMessage(client, { document: buffer, mimetype: rawMsg.documentMessage.mimetype, fileName: rawMsg.documentMessage.fileName || 'file', caption: headerInfo, mentions: [originalSender] }, { quoted: msg });
+                await sock.sendMessage(chatJid, { document: buffer, mimetype: rawMsg.documentMessage.mimetype, fileName: rawMsg.documentMessage.fileName || 'file', caption: headerInfo, mentions: [originalSender] }, { quoted: msg });
               }
             } catch (err) {
               console.error('Failed to retrieve deleted media:', err);
