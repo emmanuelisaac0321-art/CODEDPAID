@@ -44,6 +44,9 @@ function storeDeletedMessage(jid, msg) {
 const messageCache = new Map();
 
 // --- 3. WhatsApp Baileys Bot Connection ---
+let reconnectTimer = null;
+let reconnectAttempts = 0;
+
 async function startBot() {
   const { state, saveCreds } = await useMultiFileAuthState('./auth_info_baileys');
   const { version } = await fetchLatestBaileysVersion();
@@ -77,11 +80,24 @@ async function startBot() {
       const { connection, lastDisconnect } = events['connection.update'];
 
       if (connection === 'close') {
-        const statusCode = (lastDisconnect?.error instanceof Boom)?.output?.statusCode;
+        const statusCode = lastDisconnect?.error?.output?.statusCode;
         const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
-        console.log(`Connection closed (${statusCode}). Reconnecting: ${shouldReconnect}`);
-        if (shouldReconnect) startBot();
+
+        console.log(`Connection closed (${statusCode}). Reconnecting: ${shouldReconnect}`); console.error('Disconnect details:', lastDisconnect?.error?.message, lastDisconnect?.error?.output?.payload);
+
+        if (shouldReconnect && reconnectTimer === null) {
+          const delay = Math.min(2000 * (2 ** reconnectAttempts), 30000);
+          reconnectAttempts++;
+
+          console.log(`Reconnecting in ${delay / 1000} seconds...`);
+
+          reconnectTimer = setTimeout(() => {
+            reconnectTimer = null;
+            startBot().catch(err => console.error('Reconnect failed:', err));
+          }, delay);
+        }
       } else if (connection === 'open') {
+        reconnectAttempts = 0;
         console.log('✅ Bot successfully connected to WhatsApp!');
       }
     }
@@ -241,13 +257,29 @@ async function startBot() {
             p => cleanJid(p.id) === cleanJid(senderJid)
           );
 
-          const botParticipant = groupMetadata.participants.find(
-            p => cleanJid(p.id) === cleanJid(botJid)
-          );
+          const normalizeJid = (jid) =>
+            (jid || '').split(':')[0].toLowerCase();
 
-          const botIsAdmin = botParticipant &&
+          const botIds = [
+            sock.user?.id,
+            sock.user?.lid
+          ].filter(Boolean).map(normalizeJid);
+
+          const botParticipant = groupMetadata.participants.find(p => {
+            const participantIds = [
+              p.id,
+              p.phoneNumber,
+              p.lid
+            ].filter(Boolean).map(normalizeJid);
+
+            return participantIds.some(id => botIds.includes(id));
+          });
+
+          const botIsAdmin = !!botParticipant &&
             (botParticipant.admin === 'admin' ||
-             botParticipant.admin === 'superadmin');
+             botParticipant.admin === 'superadmin' ||
+             botParticipant.isAdmin === true ||
+             botParticipant.isSuperAdmin === true);
 
           // .lockgrp - Owner only
           if (trimmedText.toLowerCase() === '.lockgrp') {

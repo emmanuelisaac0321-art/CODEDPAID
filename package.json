@@ -8,11 +8,15 @@
   },
   "dependencies": {
     "@hapi/boom": "^10.0.1",
-    "@whiskeysockets/baileys": "latest",
+    "@whiskeysockets/baileys": "6.7.23",
     "express": "^4.19.2",
     "pino": "^9.0.0"
   },
   "engines": {
     "node": ">=18.x"
+  },
+  "allowScripts": {
+    "protobufjs@7.6.6": true,
+    "@whiskeysockets/baileys@6.7.23": true
   }
 }

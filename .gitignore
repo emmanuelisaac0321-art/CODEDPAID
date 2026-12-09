@@ -1,0 +1,6 @@
+node_modules/
+auth_info_baileys/
+*.backup
+*.before-admin-fix
+*.before-reconnect-fix
+.env
