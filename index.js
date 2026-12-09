@@ -68,13 +68,13 @@ function storeDeletedMessage(jid, msg) {
 }
 
 const messageCache = new Map();
+const pairingSlotsInUse = new Set();
 
 // --- 3. WhatsApp Baileys Bot Connection ---
-let reconnectTimer = null;
-let reconnectAttempts = 0;
-
-async function startBot() {
-  const { state, saveCreds } = await useMultiFileAuthState('./auth_info_baileys');
+async function startBot(authDir = './auth_info_baileys', pairingNumber = OWNER_NUMBER, onPairingCode = null, allowPairingCode = authDir === './auth_info_baileys') {
+  let reconnectTimer = null;
+  let reconnectAttempts = 0;
+  const { state, saveCreds } = await useMultiFileAuthState(authDir);
   const { version } = await fetchLatestBaileysVersion();
 
   const sock = makeWASocket({
@@ -84,13 +84,14 @@ async function startBot() {
     auth: state
   });
 
-  if (!sock.authState.creds.registered) {
+  if (allowPairingCode && !state.creds.registered) {
     setTimeout(async () => {
       try {
-        const code = await sock.requestPairingCode(OWNER_NUMBER);
+        const code = await sock.requestPairingCode(pairingNumber);
         console.log(`\n========================================`);
-        console.log(`🔑 YOUR WHATSAPP PAIRING CODE: ${code}`);
+        console.log(`🔑 WHATSAPP PAIRING CODE: ${code}`);
         console.log(`========================================\n`);
+        if (onPairingCode) await onPairingCode(code);
       } catch (err) {
         console.error('Failed to request pairing code:', err);
       }
@@ -119,7 +120,7 @@ async function startBot() {
 
           reconnectTimer = setTimeout(() => {
             reconnectTimer = null;
-            startBot().catch(err => console.error('Reconnect failed:', err));
+            startBot(authDir, pairingNumber, onPairingCode, allowPairingCode).catch(err => console.error('Reconnect failed:', err));
           }, delay);
         }
       } else if (connection === 'open') {
@@ -163,6 +164,86 @@ async function startBot() {
         const trimmedText = text.trim();
         const isOwner = (senderNumber === OWNER_NUMBER || senderNumber.includes(OWNER_NUMBER));
 
+        // PAIR COMMAND - OWNER ONLY
+        if (authDir === './auth_info_baileys' && trimmedText.toLowerCase().startsWith('.pair')) {
+          if (!isOwner) {
+            await sock.sendMessage(chatJid, {
+              text: '❌ Only the bot owner can pair additional accounts.'
+            }, { quoted: msg });
+            continue;
+          }
+
+          const number = trimmedText.split(/\s+/)[1]?.replace(/[^0-9]/g, '');
+
+          if (!number || number.length < 10 || number.length > 15) {
+            await sock.sendMessage(chatJid, {
+              text: '⚠️ Use: .pair 234XXXXXXXXXX'
+            }, { quoted: msg });
+            continue;
+          }
+
+          const accountDirs = [
+            './auth_info_account_2',
+            './auth_info_account_3',
+            './auth_info_account_4'
+          ];
+
+          let selectedDir = null;
+
+          for (const dir of accountDirs) {
+            if (pairingSlotsInUse.has(dir)) continue;
+
+            try {
+              await fs.access(dir);
+              const { state } = await useMultiFileAuthState(dir);
+
+              if (state.creds.registered) continue;
+
+              await fs.rm(dir, { recursive: true, force: true });
+            } catch (err) {
+              if (err.code !== 'ENOENT') {
+                console.error('Could not inspect account slot:', dir, err);
+                continue;
+              }
+            }
+
+            selectedDir = dir;
+            break;
+          }
+
+          if (!selectedDir) {
+            await sock.sendMessage(chatJid, {
+              text: '❌ Maximum of 4 WhatsApp accounts reached.'
+            }, { quoted: msg });
+            continue;
+          }
+
+          try {
+            pairingSlotsInUse.add(selectedDir);
+            await sock.sendMessage(chatJid, {
+              text: '⏳ Preparing your additional WhatsApp account...'
+            }, { quoted: msg });
+
+            await startBot(selectedDir, number, async (code) => {
+              await sock.sendMessage(chatJid, {
+                text: '🔑 *YOUR WHATSAPP PAIRING CODE*\n\n' +
+                  '*' + code + '*\n\n' +
+                  'Open WhatsApp on the new phone → Linked Devices → Link a Device → Link with phone number.\n\n' +
+                  'This is account slot: ' + selectedDir.replace('./auth_info_account_', '')
+              });
+            }, true);
+          } catch (err) {
+            if (selectedDir) pairingSlotsInUse.delete(selectedDir);
+            console.error('Additional account pairing failed:', err);
+            await sock.sendMessage(chatJid, {
+              text: '❌ Could not start pairing: ' + err.message
+            }, { quoted: msg });
+          }
+
+          continue;
+        }
+
+
         console.log(`Incoming message from: ${senderNumber} | Is Owner: ${isOwner} | Text: ${trimmedText}`);
 
         // ----------------------------------------------------
@@ -186,7 +267,7 @@ async function startBot() {
               await sock.sendMessage(chatJid, { text: `❌ Failed to send message to target: ${err.message}` }, { quoted: msg });
             }
           }
-          continue; 
+          continue;
         }
 
         // ----------------------------------------------------
@@ -407,6 +488,53 @@ async function startBot() {
           }
         }
 
+        // PFP COMMAND
+        if (trimmedText.toLowerCase().startsWith('.pfp')) {
+          const args = trimmedText.trim().split(/\s+/);
+          const contextInfo = msg.message?.extendedTextMessage?.contextInfo;
+          const quotedParticipant = contextInfo?.participant;
+          const mentionedJid = contextInfo?.mentionedJid?.[0];
+
+          let targetJid = null;
+
+          if (quotedParticipant) {
+            targetJid = quotedParticipant;
+          } else if (mentionedJid) {
+            targetJid = mentionedJid;
+          } else if (args[1]) {
+            const number = args[1].replace(/[^0-9]/g, '');
+            if (number.length < 7 || number.length > 15) {
+              await sock.sendMessage(chatJid, {
+                text: '⚠️ Enter a valid phone number with country code.'
+              }, { quoted: msg });
+              continue;
+            }
+            targetJid = number + '@s.whatsapp.net';
+          } else if (!chatJid.endsWith('@g.us')) {
+            targetJid = chatJid;
+          } else {
+            await sock.sendMessage(chatJid, {
+              text: '📸 Reply to a person, mention them, or use:\n.pfp 234XXXXXXXXXX'
+            }, { quoted: msg });
+            continue;
+          }
+
+          try {
+            const pictureUrl = await sock.profilePictureUrl(targetJid, 'image');
+
+            await sock.sendMessage(chatJid, {
+              image: { url: pictureUrl },
+              caption: '📸 *WHATSAPP PROFILE PICTURE*'
+            }, { quoted: msg });
+          } catch (err) {
+            await sock.sendMessage(chatJid, {
+              text: '❌ No profile picture found, or this person’s privacy settings prevent access.'
+            }, { quoted: msg });
+          }
+
+          continue;
+        }
+
         // Feature .vv (ViewOnce Extractor)
         // ----------------------------------------------------
         if (trimmedText.toLowerCase() === '.vv') {
@@ -536,4 +664,33 @@ async function startBot() {
   });
 }
 
-startBot().catch(err => console.error('Bot Error:', err));
+async function bootBots() {
+  await startBot();
+
+  const accountDirs = [
+    './auth_info_account_2',
+    './auth_info_account_3',
+    './auth_info_account_4'
+  ];
+
+  for (const dir of accountDirs) {
+    try {
+      await fs.access(dir);
+      const { state } = await useMultiFileAuthState(dir);
+
+      if (state.creds.registered) {
+        console.log('Restoring additional WhatsApp account:', dir);
+        startBot(dir, OWNER_NUMBER, null, false)
+          .catch(err => console.error('Account restore failed:', dir, err));
+      } else {
+        console.log('Skipping unregistered account folder:', dir);
+      }
+    } catch (err) {
+      if (err.code !== 'ENOENT') {
+        console.error('Could not inspect account folder:', dir, err);
+      }
+    }
+  }
+}
+
+bootBots().catch(err => console.error('Bot startup failed:', err));
