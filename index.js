@@ -46,6 +46,7 @@ const messageCache = new Map();
 // --- 3. WhatsApp Baileys Bot Connection ---
 let reconnectTimer = null;
 let reconnectAttempts = 0;
+let pairingCodeRequested = false;
 
 async function startBot() {
   const { state, saveCreds } = await useMultiFileAuthState('./auth_info_baileys');
@@ -57,6 +58,21 @@ async function startBot() {
     printQRInTerminal: false,
     auth: state
   });
+
+  if (!state.creds.registered && !pairingCodeRequested) {
+    pairingCodeRequested = true;
+    setTimeout(async () => {
+      try {
+        const code = await sock.requestPairingCode(OWNER_NUMBER);
+        console.log("\n========================================");
+        console.log("🔑 YOUR WHATSAPP PAIRING CODE: " + code);
+        console.log("========================================\n");
+      } catch (err) {
+        pairingCodeRequested = false;
+        console.error("Failed to request pairing code:", err);
+      }
+    }, 3000);
+  }
 
   sock.ev.process(async (events) => {
     if (events['creds.update']) {
