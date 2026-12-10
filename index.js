@@ -58,19 +58,6 @@ async function startBot() {
     auth: state
   });
 
-  if (!sock.authState.creds.registered) {
-    setTimeout(async () => {
-      try {
-        const code = await sock.requestPairingCode(OWNER_NUMBER);
-        console.log(`\n========================================`);
-        console.log(`🔑 YOUR WHATSAPP PAIRING CODE: ${code}`);
-        console.log(`========================================\n`);
-      } catch (err) {
-        console.error('Failed to request pairing code:', err);
-      }
-    }, 3000);
-  }
-
   sock.ev.process(async (events) => {
     if (events['creds.update']) {
       await saveCreds();
